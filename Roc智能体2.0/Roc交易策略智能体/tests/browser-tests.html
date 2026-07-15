@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roc Rules Tests</title>
+  <script src="../web/rules.js"></script>
+</head>
+<body>
+  <pre id="result">RUNNING</pre>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var results = [];
+
+      function assert(name, condition, detail) {
+        if (!condition) {
+          throw new Error(
+            name + ": " + (detail || "assertion failed")
+          );
+        }
+
+        results.push("PASS " + name);
+      }
+
+      function close(actual, expected, epsilon) {
+        return Math.abs(actual - expected) <=
+          (epsilon || 0.000001);
+      }
+
+      try {
+        assert(
+          "financial display uses decimal half-up rounding",
+          RocRules.fixed2(59.035) === "59.04" &&
+          RocRules.fixed2(987.525) === "987.53"
+        );
+
+        var invalid = RocRules.parseInput("X=0.70", {
+          a: 2000,
+          b: 1500
+        });
+
+        assert(
+          "strict input format",
+          !invalid.ok
+        );
+
+        var invalidA = RocRules.parseInput(
+          "今日汇率X=0.70",
+          {
+            a: -1,
+            b: 1500
+          }
+        );
+
+        assert(
+          "negative A rejected",
+          !invalidA.ok
+        );
+
+        var invalidB = RocRules.parseInput(
+          "今日汇率X=0.70",
+          {
+            a: 2000,
+            b: -1
+          }
+        );
+
+        assert(
+          "negative B rejected",
+          !invalidB.ok
+        );
+
+        var branch1 = RocRules.parseInput(
+          "今日汇率X=0.70"
+        );
+
+        assert(
+          "legacy branch 1 parsed",
+          branch1.ok && branch1.branch === 1
+        );
+
+        var data1 = RocRules.calculate(branch1);
+
+        assert(
+          "branch 1 exchange decision",
+          data1.decision === "exchange"
+        );
+
+        assert(
+          "new exchange daily percent",
+          close(data1.exchangeDailyPercent, 1.97505)
+        );
+
+        assert(
+          "minimum B rounds upward",
+          data1.compliantMinimumB === 107
+        );
+
+        var report1 = RocRules.buildReport(data1);
+
+        assert(
+          "branch 1 report sections",
+          report1.indexOf(
+            "## 3. 提醒"
+          ) > -1
+        );
+
+        assert(
+          "operation flow is first",
+          report1.indexOf("## 1. 完整操作流程") <
+          report1.indexOf("## 2. 细致分析计算")
+        );
+
+        assert(
+          "branch 1 canonical output validates",
+          RocRules.validateGenerated(
+            report1,
+            report1,
+            1
+          ).ok
+        );
+
+        var parsed = RocRules.parseInput(
+          "今日汇率X=0.70",
+          {
+            a: 2000,
+            b: 1500
+          }
+        );
+
+        assert(
+          "asset input parsed",
+          parsed.ok && parsed.branch === 2
+        );
+
+        assert(
+          "current A parsed",
+          parsed.a === 2000
+        );
+
+        assert(
+          "current B parsed",
+          parsed.b === 1500
+        );
+
+        var data = RocRules.calculate(parsed);
+
+        assert(
+          "exchange decision",
+          data.decision === "exchange"
+        );
+
+        assert(
+          "break-even constant",
+          RocRules.fixed6(
+            RocRules.constants.breakEvenX
+          ) === "0.460748"
+        );
+
+        assert(
+          "exchange daily percent for X 0.70",
+          close(data.exchangeDailyPercent, 1.97505)
+        );
+
+        assert(
+          "current liquid output",
+          close(data.currentLiquidYield, 60)
+        );
+
+        assert(
+          "current locked output",
+          close(data.currentLockedYield, 20)
+        );
+
+        assert(
+          "current total output",
+          close(data.currentTotalYield, 80)
+        );
+
+        assert(
+          "bank 3 allocation",
+          data.bank.bank3 === 1500 &&
+          data.bank.bank2 === 0 &&
+          data.bank.bank1 === 0
+        );
+
+        assert(
+          "bank interest",
+          close(data.bank.totalInterest, 19.5)
+        );
+
+        assert(
+          "bank scenario includes current A output",
+          close(data.bankScenarioLiquidYield, 79.5)
+        );
+
+        assert(
+          "withdraw fee",
+          close(data.afterWithdrawB, 1485)
+        );
+
+        assert(
+          "double-fee exchange",
+          close(data.fullExchangeA, 987.525)
+        );
+
+        assert(
+          "DCA feasible",
+          data.dcaFeasible
+        );
+
+        assert(
+          "added liquid output",
+          close(data.addedLiquidYield, 29.62575)
+        );
+
+        assert(
+          "added locked output",
+          close(data.addedLockedYield, 9.87525)
+        );
+
+        assert(
+          "exchange scenario liquid output",
+          close(
+            data.exchangeScenarioLiquidYield,
+            89.62575
+          )
+        );
+
+        assert(
+          "exchange scenario locked output",
+          close(
+            data.exchangeScenarioLockedYield,
+            29.87525
+          )
+        );
+
+        assert(
+          "exchange advantage",
+          close(data.exchangeAdvantage, 10.12575)
+        );
+
+        assert(
+          "total A after exchange",
+          close(data.totalAAfterExchange, 2987.525)
+        );
+
+        assert(
+          "account planning uses current total A",
+          data.accountPlan.count === 2 &&
+          data.accountPlan.fullCount === 1 &&
+          close(data.accountPlan.last, 987.525)
+        );
+
+        assert(
+          "positions fill sequentially",
+          data.accountPlan.text.indexOf(
+            "前1个仓各装满2000.00 An6后"
+          ) > -1
+        );
+
+        var report = RocRules.buildReport(data);
+
+        assert(
+          "first section contains executable operation",
+          report.indexOf("本次提取1500.00 Roc") > -1 &&
+          report.indexOf("按今日汇率得到987.53 An6") > -1
+        );
+
+        assert(
+          "branch 2 inventory sections",
+          report.indexOf(
+            "### 2.3.5 基于现有资金的最优分配精确方案"
+          ) > -1
+        );
+
+        assert(
+          "report contains current An6",
+          report.indexOf("当前持有An6：2000.00 An6") > -1
+        );
+
+        assert(
+          "report contains renamed liquid and locked rule",
+          report.indexOf(
+            "30.00个流通Roc和10.00个锁定Roc"
+          ) > -1
+        );
+
+        assert(
+          "report contains renamed ranges",
+          report.indexOf("区间一") > -1 &&
+          report.indexOf("区间二") > -1 &&
+          report.indexOf("区间三") > -1
+        );
+
+        assert(
+          "report has no legacy asset labels",
+          report.indexOf("银行1") === -1 &&
+          report.indexOf("银行2") === -1 &&
+          report.indexOf("银行3") === -1 &&
+          report.indexOf("流通B") === -1 &&
+          !/兑换A(?!n6)/.test(report)
+        );
+
+        assert(
+          "branch 2 canonical output validates",
+          RocRules.validateGenerated(
+            report,
+            report,
+            2
+          ).ok
+        );
+
+        assert(
+          "banned output rejected",
+          !RocRules.validateGenerated(
+            report + "\n外汇",
+            report,
+            2
+          ).ok
+        );
+
+        assert(
+          "invented number rejected",
+          !RocRules.validateGenerated(
+            report + "\n新增数字999999",
+            report,
+            2
+          ).ok
+        );
+
+        assert(
+          "repeated canonical number rejected",
+          !RocRules.validateGenerated(
+            report + "\n重复70.00",
+            report,
+            2
+          ).ok
+        );
+
+        var bankCase = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=0.40",
+            {
+              a: 1000,
+              b: 500
+            }
+          )
+        );
+
+        assert(
+          "lower tier comparison fixes old bank decision",
+          bankCase.decision === "exchange" &&
+          bankCase.optimal.action === "exchange"
+        );
+
+        assert(
+          "bank 2 allocation",
+          bankCase.bank.bank2 === 500
+        );
+
+        assert(
+          "bank 2 interest",
+          close(bankCase.bank.totalInterest, 5)
+        );
+
+        assert(
+          "bank case includes current A output",
+          close(bankCase.bankScenarioLiquidYield, 35)
+        );
+
+        assert(
+          "exchange beats current bank 2 tier",
+          close(bankCase.exchangeScenarioLiquidYield, 35.643) &&
+          close(bankCase.exchangeAdvantage, 0.643)
+        );
+
+        var actualBankCase = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=0.40",
+            {
+              a: 1000,
+              b: 1000
+            }
+          )
+        );
+
+        assert(
+          "bank 3 still wins when actually available",
+          actualBankCase.decision === "bank" &&
+          actualBankCase.optimal.action === "bank" &&
+          close(actualBankCase.bank.totalInterest, 13)
+        );
+
+        var smallCase = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=0.70",
+            {
+              a: 1000,
+              b: 50
+            }
+          )
+        );
+
+        assert(
+          "below DCA threshold",
+          !smallCase.dcaFeasible &&
+          close(smallCase.thresholdGapB, 57)
+        );
+
+        assert(
+          "bank 1 allocation",
+          smallCase.bank.bank1 === 50 &&
+          close(smallCase.bank.totalInterest, 0.25)
+        );
+
+        assert(
+          "small balance stays in bank",
+          close(
+            smallCase.exchangeScenarioLiquidYield,
+            30.25
+          )
+        );
+
+        var blockedPosition = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=0.70",
+            {
+              a: 1950,
+              b: 107
+            }
+          )
+        );
+
+        assert(
+          "new position blocked before valid fill",
+          !blockedPosition.dcaFeasible &&
+          blockedPosition.positionConstraintBlocked &&
+          blockedPosition.projectedAccountPlan.remainder > 0 &&
+          blockedPosition.projectedAccountPlan.remainder < 70
+        );
+
+        assert(
+          "blocked position reports required accumulation",
+          blockedPosition.positionGapB > 0 &&
+          blockedPosition.minimumExecutableB > 182 &&
+          blockedPosition.minimumExecutableB < 183 &&
+          RocRules.buildReport(blockedPosition).indexOf(
+            "还需积累75.27 Roc"
+          ) > -1
+        );
+
+        var mixedCase = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=0.70",
+            {
+              a: 1900,
+              b: 3200
+            }
+          )
+        );
+
+        assert(
+          "mixed allocation repairs all-or-nothing bug",
+          mixedCase.optimal.action === "mixed" &&
+          mixedCase.optimal.exchangeB > 3189 &&
+          mixedCase.optimal.exchangeB < 3190 &&
+          mixedCase.optimal.remainingB > 10 &&
+          mixedCase.optimal.remainingB < 11
+        );
+
+        assert(
+          "mixed allocation lands exactly on valid position",
+          close(mixedCase.optimal.addedA, 2100) &&
+          close(mixedCase.totalAAfterExchange, 4000) &&
+          mixedCase.accountPlan.feasible &&
+          mixedCase.exchangeAdvantage > 21
+        );
+
+        assert(
+          "mixed allocation is reported",
+          RocRules.buildReport(mixedCase).indexOf(
+            "结论：混合配置优先"
+          ) > -1
+        );
+
+        var highRate = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=4",
+            {
+              a: 0,
+              b: 100
+            }
+          )
+        );
+
+        assert(
+          "20 Roc withdrawal floor",
+          highRate.roundedMinimumB === 19 &&
+          highRate.compliantMinimumB === 20
+        );
+
+        var equalCase = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=" +
+              RocRules.constants.breakEvenX,
+            {
+              a: 1000,
+              b: 500
+            }
+          )
+        );
+
+        assert(
+          "break-even remains a bank 3 benchmark only",
+          equalCase.benchmarkDecision === "equal" &&
+          equalCase.decision === "exchange"
+        );
+
+        var equalBenchmark = RocRules.calculate(
+          RocRules.parseInput(
+            "今日汇率X=" +
+              RocRules.constants.breakEvenX
+          )
+        );
+
+        assert(
+          "branch 1 break-even decision",
+          equalBenchmark.decision === "equal"
+        );
+
+        var legacyBranch2 = RocRules.parseInput(
+          "今日汇率X=0.70，现有流通B=1500"
+        );
+
+        assert(
+          "legacy B sentence remains compatible",
+          legacyBranch2.ok &&
+          legacyBranch2.branch === 2 &&
+          legacyBranch2.a === 0 &&
+          legacyBranch2.b === 1500
+        );
+
+        var renamedBranch2 = RocRules.parseInput(
+          "今日汇率X=0.70，现有流通Roc=1500"
+        );
+
+        assert(
+          "renamed Roc sentence parsed",
+          renamedBranch2.ok &&
+          renamedBranch2.branch === 2 &&
+          renamedBranch2.b === 1500
+        );
+
+        document.getElementById("result").textContent =
+          "ALL_TESTS_PASSED\n" +
+          results.join("\n");
+
+        document.body.setAttribute(
+          "data-test-status",
+          "passed"
+        );
+      } catch (error) {
+        document.getElementById("result").textContent =
+          "TESTS_FAILED\n" + error.stack;
+
+        document.body.setAttribute(
+          "data-test-status",
+          "failed"
+        );
+      }
+    }());
+  </script>
+</body>
+</html>

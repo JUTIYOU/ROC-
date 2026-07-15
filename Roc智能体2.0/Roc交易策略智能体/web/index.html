@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roc 策略智能体</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="rules.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">R</div>
+        <div>
+          <div class="brand-name">Roc</div>
+          <div class="brand-subtitle">策略智能体</div>
+        </div>
+      </div>
+
+      <nav class="primary-nav" aria-label="主导航">
+        <button
+          class="nav-item active"
+          type="button"
+          data-view="workspace"
+        >
+          <span class="nav-glyph" aria-hidden="true">▦</span>
+          策略测算
+        </button>
+
+        <button
+          class="nav-item"
+          type="button"
+          data-view="history"
+        >
+          <span class="nav-glyph" aria-hidden="true">◷</span>
+          历史报告
+          <span class="nav-count" id="historyCount">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-status">
+        <span
+          class="status-dot"
+          id="sidebarStatusDot"
+        ></span>
+        <div>
+          <div
+            class="status-title"
+            id="sidebarStatusTitle"
+          >
+            规则引擎就绪
+          </div>
+          <div
+            class="status-detail"
+            id="sidebarStatusDetail"
+          >
+            等待模型服务配置
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow" id="viewEyebrow">策略工作台</p>
+          <h1 id="viewTitle">平台资产测算</h1>
+        </div>
+
+        <div class="topbar-actions">
+          <span class="date-label" id="currentDate"></span>
+          <button
+            class="icon-button"
+            id="openSettings"
+            type="button"
+            aria-label="模型设置"
+            title="模型设置"
+          >
+            ⚙
+          </button>
+        </div>
+      </header>
+
+      <section class="view active" id="workspaceView">
+        <div class="workspace-grid">
+          <section class="command-panel">
+            <form id="strategyForm">
+              <div class="asset-balance-card">
+                <div class="asset-balance-heading">
+                  <div>
+                    <p class="section-kicker">CURRENT ASSETS</p>
+                    <h2>当前资产</h2>
+                  </div>
+                  <span class="asset-badge">用户持仓</span>
+                </div>
+
+                <div class="asset-balance-grid">
+                  <label class="asset-field" for="currentA">
+                    <span>当前持有An6</span>
+                    <div class="asset-input-wrap">
+                      <input
+                        id="currentA"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value="0"
+                        autocomplete="off"
+                        inputmode="decimal"
+                      >
+                      <strong>An6</strong>
+                    </div>
+                  </label>
+
+                  <label class="asset-field" for="currentB">
+                    <span>当前流通Roc</span>
+                    <div class="asset-input-wrap">
+                      <input
+                        id="currentB"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value="0"
+                        autocomplete="off"
+                        inputmode="decimal"
+                      >
+                      <strong>Roc</strong>
+                    </div>
+                  </label>
+                </div>
+
+                <p
+                  class="field-error"
+                  id="assetError"
+                  role="alert"
+                ></p>
+              </div>
+
+              <div class="section-heading">
+                <div>
+                  <p class="section-kicker">INPUT</p>
+                  <h2>资产指令</h2>
+                </div>
+                <span class="branch-badge" id="branchBadge">
+                  待识别
+                </span>
+              </div>
+
+              <div
+                class="mode-switch single-mode"
+                role="group"
+                aria-label="输入示例"
+              >
+                <button
+                  type="button"
+                  class="mode-button active"
+                  data-sample="今日汇率X=0.70"
+                >
+                  填入汇率示例
+                </button>
+              </div>
+
+              <label
+                class="field-label"
+                for="strategyInput"
+              >
+                今日平台汇率
+              </label>
+
+              <textarea
+                id="strategyInput"
+                rows="3"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="今日汇率X=0.70"
+              ></textarea>
+
+              <p
+                class="field-error"
+                id="inputError"
+                role="alert"
+              ></p>
+
+              <div class="form-actions">
+                <button
+                  class="primary-button"
+                  id="generateButton"
+                  type="submit"
+                >
+                  生成策略报告
+                </button>
+
+                <button
+                  class="secondary-button"
+                  id="clearButton"
+                  type="button"
+                >
+                  清空
+                </button>
+              </div>
+            </form>
+
+            <div class="metrics-strip" aria-label="核心测算">
+              <div class="metric-cell">
+                <span>策略结论</span>
+                <strong id="metricDecision">--</strong>
+              </div>
+
+              <div class="metric-cell">
+                <span>兑换日化</span>
+                <strong id="metricExchangeRate">--</strong>
+              </div>
+
+              <div class="metric-cell">
+                <span>定投门槛</span>
+                <strong id="metricThreshold">--</strong>
+              </div>
+            </div>
+
+            <div class="comparison-block">
+              <div class="comparison-heading">
+                <span>日化收益率比较</span>
+                <span class="comparison-scale">0–3%</span>
+              </div>
+
+              <div class="bar-row">
+                <span class="bar-label">兑换An6</span>
+                <div class="bar-track">
+                  <div
+                    class="bar-fill exchange"
+                    id="exchangeBar"
+                  ></div>
+                </div>
+                <strong id="exchangeBarValue">--</strong>
+              </div>
+
+              <div class="bar-row">
+                <span class="bar-label">区间三</span>
+                <div class="bar-track">
+                  <div
+                    class="bar-fill bank"
+                    id="bankBar"
+                  ></div>
+                </div>
+                <strong>1.30%</strong>
+              </div>
+            </div>
+          </section>
+
+          <section class="report-panel">
+            <div class="report-toolbar">
+              <div>
+                <p class="section-kicker">REPORT</p>
+                <h2>定制策略报告</h2>
+              </div>
+
+              <div class="report-actions">
+                <span class="engine-badge" id="engineBadge">
+                  规则引擎
+                </span>
+
+                <button
+                  class="tool-button"
+                  id="copyReport"
+                  type="button"
+                  disabled
+                >
+                  复制报告
+                </button>
+
+                <button
+                  class="tool-button"
+                  id="downloadReport"
+                  type="button"
+                  disabled
+                >
+                  下载
+                </button>
+              </div>
+            </div>
+
+            <div class="report-empty" id="reportEmpty">
+              <div class="empty-mark" aria-hidden="true">An6/Roc</div>
+              <p>等待资产指令</p>
+            </div>
+
+            <article
+              class="report-content"
+              id="reportContent"
+              hidden
+            ></article>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="historyView" hidden>
+        <div class="history-toolbar">
+          <div>
+            <p class="section-kicker">ARCHIVE</p>
+            <h2>历史报告</h2>
+          </div>
+
+          <button
+            class="secondary-button"
+            id="clearHistory"
+            type="button"
+          >
+            清空历史
+          </button>
+        </div>
+
+        <div class="history-list" id="historyList"></div>
+        <div class="history-empty" id="historyEmpty">
+          暂无历史报告
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="settingsDialog">
+    <form
+      method="dialog"
+      class="settings-form"
+      id="settingsForm"
+    >
+      <div class="dialog-heading">
+        <div>
+          <p class="section-kicker">MODEL SERVICE</p>
+          <h2>大模型服务设置</h2>
+        </div>
+
+        <button
+          class="icon-button"
+          value="cancel"
+          aria-label="关闭设置"
+          title="关闭"
+        >
+          ×
+        </button>
+      </div>
+
+      <label class="toggle-row">
+        <span>
+          <strong>启用大模型润色</strong>
+          <small>输出仍经过确定性规则校验</small>
+        </span>
+        <input type="checkbox" id="modelEnabled" checked>
+      </label>
+
+      <label class="settings-field">
+        <span>服务类型</span>
+        <select id="modelProvider">
+          <option value="ollama">Ollama 本地模型</option>
+          <option value="openai-compatible">OpenAI-compatible 云端 API</option>
+        </select>
+      </label>
+
+      <label class="settings-field">
+        <span>接口地址</span>
+        <input
+          type="url"
+          id="modelBaseUrl"
+          placeholder="http://127.0.0.1:11434/v1"
+        >
+      </label>
+
+      <label class="settings-field">
+        <span>模型名称</span>
+        <input
+          type="text"
+          id="modelName"
+          placeholder="qwen3.5:9b"
+        >
+      </label>
+
+      <label class="settings-field">
+        <span>API Key</span>
+        <input
+          type="password"
+          id="modelApiKey"
+          autocomplete="new-password"
+          placeholder="本地模型可留空；云端 API 通常必填"
+        >
+        <small class="settings-hint" id="modelApiHint">
+          密钥仅保留在本次页面会话中，不写入浏览器持久存储。
+        </small>
+      </label>
+
+      <p
+        class="connection-result"
+        id="connectionResult"
+      ></p>
+
+      <div class="dialog-actions">
+        <button
+          class="secondary-button"
+          id="testConnection"
+          type="button"
+        >
+          测试连接
+        </button>
+
+        <button
+          class="primary-button"
+          id="saveSettings"
+          type="button"
+        >
+          保存设置
+        </button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
