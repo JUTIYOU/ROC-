@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roc 2.3 Rules Tests</title>
+  <script src="../web/rules.js"></script>
+</head>
+<body>
+  <pre id="result">RUNNING</pre>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var results = [];
+
+      function assert(name, condition, detail) {
+        if (!condition) {
+          throw new Error(
+            name + ": " + (detail || "assertion failed")
+          );
+        }
+        results.push("PASS " + name);
+      }
+
+      function close(actual, expected, epsilon) {
+        return Math.abs(actual - expected) <=
+          (epsilon || 0.000001);
+      }
+
+      function calculate(x, a, b, productionA, productionRoc) {
+        var parsed = RocRules.parseInput(
+          "今日汇率X=" + x,
+          {
+            a: a,
+            b: b,
+            productionA: productionA,
+            productionRoc: productionRoc
+          }
+        );
+        assert("input parsed " + x + "/" + a + "/" + b, parsed.ok);
+        return RocRules.calculate(parsed);
+      }
+
+      try {
+        assert(
+          "financial display uses decimal half-up rounding",
+          RocRules.fixed2(59.035) === "59.04" &&
+          RocRules.fixed2(987.525) === "987.53"
+        );
+
+        assert(
+          "strict input format",
+          !RocRules.parseInput("X=0.70", { a: 1, b: 1 }).ok
+        );
+
+        assert(
+          "invalid assets and production are rejected",
+          !RocRules.parseInput("今日汇率X=0.70", { a: -1, b: 1 }).ok &&
+          !RocRules.parseInput("今日汇率X=0.70", { a: 1, b: -1 }).ok &&
+          !RocRules.parseInput("今日汇率X=0.70", {
+            a: 1,
+            b: 1,
+            productionA: 0,
+            productionRoc: 30
+          }).ok &&
+          !RocRules.parseInput("今日汇率X=0.70", {
+            a: 1,
+            b: 1,
+            productionA: 2000,
+            productionRoc: -1
+          }).ok
+        );
+
+        var data = calculate(0.70, 4000, 1500, 2000, 30);
+
+        assert(
+          "input Roc is liquid Roc",
+          close(data.currentLiquidYield, 60) &&
+          close(data.currentLockedYield, 25.714285714285715) &&
+          close(data.currentTotalYield, 85.71428571428572) &&
+          close(data.liquidProductionRoc, 30) &&
+          close(data.lockedProductionRoc, 12.857142857142858)
+        );
+
+        assert(
+          "exchange daily rate uses liquid input directly",
+          close(data.exchangeDailyPercent, 0.987525)
+        );
+
+        var doubled = calculate(0.70, 4000, 1500, 2000, 60);
+        assert(
+          "changed daily production changes strategy inputs",
+          close(doubled.currentLiquidYield, 120) &&
+          close(doubled.exchangeDailyPercent, 1.97505) &&
+          close(
+            doubled.horizonComparisons[0].baseExchangeCumulative,
+            data.horizonComparisons[0].baseExchangeCumulative * 2
+          )
+        );
+
+        assert(
+          "production declines five percent every day",
+          close(
+            RocRules.decliningProductionSum(90),
+            (1 - Math.pow(0.95, 90)) / 0.05
+          ) &&
+          close(
+            RocRules.decliningProductionSum(180),
+            (1 - Math.pow(0.95, 180)) / 0.05
+          ) &&
+          close(
+            RocRules.decliningProductionSum(360),
+            (1 - Math.pow(0.95, 360)) / 0.05
+          )
+        );
+
+        assert(
+          "fixed interval horizons are 90 180 360 days",
+          data.horizonComparisons[0].days === 90 &&
+          data.horizonComparisons[1].days === 180 &&
+          data.horizonComparisons[2].days === 360
+        );
+
+        var expectedExchange90 =
+          data.exchangeDailyPercent / 100 *
+          RocRules.decliningProductionSum(90);
+        assert(
+          "equal Roc exchange total uses declining output sum",
+          close(
+            data.horizonComparisons[0].baseExchangeCumulative,
+            expectedExchange90
+          )
+        );
+
+        assert(
+          "bank totals use interval compound duration",
+          close(
+            data.horizonComparisons[0].bankCumulativeRate,
+            Math.pow(1.005, 90) - 1
+          ) &&
+          close(
+            data.horizonComparisons[1].bankCumulativeRate,
+            Math.pow(1.01, 180) - 1
+          ) &&
+          close(
+            data.horizonComparisons[2].bankCumulativeRate,
+            Math.pow(1.013, 360) - 1
+          )
+        );
+
+        assert(
+          "balance selects matching comparison horizon",
+          calculate(0.7, 1000, 25, 2000, 30)
+            .strategyProfile.comparisonDays === 90 &&
+          calculate(0.7, 1000, 500, 2000, 30)
+            .strategyProfile.comparisonDays === 180 &&
+          data.strategyProfile.comparisonDays === 360
+        );
+
+        var established = calculate(0.7, 2200, 80, 2000, 30);
+        assert(
+          "established second position uses ten An6 minimum and steps",
+          established.establishedPartialPosition &&
+          established.minimumAdditionA === 10 &&
+          close(established.minimumExecutableAddedA % 10, 0) &&
+          (!established.optimal.addedA ||
+            close(established.optimal.addedA % 10, 0))
+        );
+
+        var newPosition = calculate(0.7, 2000, 200, 2000, 30);
+        assert(
+          "new position still starts at seventy An6",
+          !newPosition.establishedPartialPosition &&
+          newPosition.minimumAdditionA === 70 &&
+          close(newPosition.minimumExecutableAddedA, 70)
+        );
+
+        assert(
+          "optimizer conserves Roc",
+          close(
+            data.optimal.exchangeB + data.optimal.remainingB,
+            data.b
+          ) &&
+          data.optimal.accountPlan.feasible
+        );
+
+        var report = RocRules.buildReport(data);
+        var optimalAt = report.indexOf("## 最优策略");
+        var operationAt = report.indexOf("## 1. 完整操作流程");
+        var analysisAt = report.indexOf("## 2. 细致分析计算");
+
+        assert(
+          "optimal strategy precedes operation and analysis",
+          optimalAt > -1 &&
+          optimalAt < operationAt &&
+          operationAt < analysisAt
+        );
+
+        assert(
+          "report lists all four basic daily returns",
+          report.indexOf("兑换An6的流通Roc真实日化收益率") > -1 &&
+          report.indexOf("区间一基础日化收益率：0.50%") > -1 &&
+          report.indexOf("区间二基础日化收益率：1.00%") > -1 &&
+          report.indexOf("区间三基础日化收益率：1.30%") > -1
+        );
+
+        assert(
+          "locked Roc is report-only and decline rule is disclosed",
+          report.indexOf("反推锁定部分") > -1 &&
+          report.indexOf("不参与策略收益与复投比较") > -1 &&
+          report.indexOf("每日下降5.00%") > -1
+        );
+
+        assert(
+          "canonical report validates",
+          RocRules.validateGenerated(report, report, 2).ok
+        );
+
+        assert(
+          "banned and invented content are rejected",
+          !RocRules.validateGenerated(report + "\n外汇", report, 2).ok &&
+          !RocRules.validateGenerated(report + "\n999999", report, 2).ok
+        );
+
+        var branch1 = RocRules.parseInput("今日汇率X=0.70");
+        var report1 = RocRules.buildReport(RocRules.calculate(branch1));
+        assert(
+          "branch one remains compatible and validates",
+          branch1.ok &&
+          branch1.branch === 1 &&
+          RocRules.validateGenerated(report1, report1, 1).ok
+        );
+
+        var legacy = RocRules.parseInput(
+          "今日汇率X=0.70，现有流通B=1500"
+        );
+        var renamed = RocRules.parseInput(
+          "今日汇率X=0.70，现有流通Roc=1500"
+        );
+        assert(
+          "legacy and renamed balance sentence remain compatible",
+          legacy.ok && legacy.branch === 2 && legacy.b === 1500 &&
+          renamed.ok && renamed.branch === 2 && renamed.b === 1500
+        );
+
+        document.getElementById("result").textContent =
+          "ALL_TESTS_PASSED\n" + results.join("\n");
+        document.body.setAttribute("data-test-status", "passed");
+      } catch (error) {
+        document.getElementById("result").textContent =
+          "TESTS_FAILED\n" + error.stack;
+        document.body.setAttribute("data-test-status", "failed");
+      }
+    }());
+  </script>
+</body>
+</html>
